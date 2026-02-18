@@ -1,15 +1,20 @@
 {
   "private": true,
-  "name": "remnote-plugin-template-react",
-  "version": "0.0.1",
+  "name": "remnote-mcp-bridge-y-edition",
+  "version": "1.1.4",
+  "description": "RemNote MCP Bridge fork with extended note formatting, table workflows, and background bridge runtime.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/riyadist/remnote-mcp-bridge.git"
+  },
   "license": "MIT",
   "scripts": {
     "check-types": "tsc",
-    "dev": "cross-env NODE_ENV=development webpack-dev-server --color --progress --no-open",
+    "dev": "cross-env NODE_ENV=development webpack-dev-server --port 8081 --color --progress --no-open",
     "build": "npx remnote-plugin validate && shx rm -rf dist && cross-env NODE_ENV=production webpack --color --progress && cd dist && bestzip ../PluginZip.zip ./*"
   },
   "dependencies": {
-    "@remnote/plugin-sdk": "latest",
+    "@remnote/plugin-sdk": "^0.0.46",
     "react": "^17.0.2",
     "react-dom": "^17.0.2"
   },

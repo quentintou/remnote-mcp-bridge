@@ -1,15 +1,15 @@
 {
   "manifestVersion": 1,
-  "id": "remnote-mcp-bridge",
-  "name": "MCP Bridge",
-  "author": "Quentin Tousart",
-  "description": "Connect RemNote to AI assistants (Claude, GPT, etc.) via MCP. Create, search, read, and update notes directly from your AI.",
+  "id": "remnote-mcp-bridge-y-edition",
+  "name": "MCP Bridge (Y Edition)",
+  "author": "Yavuz Uysal",
+  "description": "Connect RemNote to AI assistants (Claude, GPT, etc.) via MCP. Extended fork with structured summaries, table workflows, and robust formatting controls.",
   "version": {
     "major": 1,
     "minor": 1,
-    "patch": 0
+    "patch": 4
   },
-  "repoUrl": "https://github.com/quentintou/remnote-mcp-bridge",
+  "repoUrl": "https://github.com/riyadist/remnote-mcp-bridge",
   "enableOnMobile": false,
   "requestNative": false,
   "requiredScopes": [
