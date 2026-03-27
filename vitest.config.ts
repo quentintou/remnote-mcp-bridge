@@ -1,6 +1,10 @@
 import { defineConfig } from 'vitest/config';
+import { version } from './package.json';
 
 export default defineConfig({
+  define: {
+    __PLUGIN_VERSION__: JSON.stringify(version),
+  },
   test: {
     globals: true,
     environment: 'happy-dom',
@@ -12,6 +16,8 @@ export default defineConfig({
         'node_modules',
         'dist',
         'coverage',
+        'docs',
+        'docs/**',
         '**/*.config.ts',
         '**/*.config.js',
         'test',

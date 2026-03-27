@@ -60,20 +60,18 @@ export const sampleNoteResult = {
 
 export const sampleJournalResult = {
   remId: 'rem_456',
-  content: '[Claude] [12:00:00 PM] Journal entry for today',
+  content: '[12:00:00 PM] Journal entry for today',
 };
 
 export const sampleSearchResults: SearchResultItem[] = [
   {
     remId: 'rem_1',
     title: 'First Result',
-    preview: 'First Result',
     content: 'Child content 1\nChild content 2',
   },
   {
     remId: 'rem_2',
     title: 'Second Result',
-    preview: 'Second Result',
   },
 ];
 

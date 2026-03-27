@@ -2,7 +2,12 @@
  * Tests for WebSocket Client
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { WebSocketClient, ConnectionStatus } from '../../src/bridge/websocket-client';
+import {
+  WebSocketClient,
+  ConnectionStatus,
+  RetryPhase,
+  type CompanionInfo,
+} from '../../src/bridge/websocket-client';
 import { MockWebSocket } from '../helpers/mocks';
 import { wait } from '../helpers/test-server';
 
@@ -12,18 +17,26 @@ global.WebSocket = MockWebSocket as unknown as typeof WebSocket;
 describe('WebSocketClient', () => {
   let client: WebSocketClient;
   let statusChanges: ConnectionStatus[] = [];
+  let retryPhases: RetryPhase[] = [];
+  let companionInfoChanges: Array<CompanionInfo | undefined> = [];
   let logs: Array<{ message: string; level: string }> = [];
 
   beforeEach(() => {
     statusChanges = [];
+    retryPhases = [];
+    companionInfoChanges = [];
     logs = [];
+    MockWebSocket.reset();
 
     client = new WebSocketClient({
       url: 'ws://localhost:3002',
+      pluginVersion: '0.5.0',
       maxReconnectAttempts: 3,
       initialReconnectDelay: 100,
       maxReconnectDelay: 1000,
       onStatusChange: (status) => statusChanges.push(status),
+      onRetryPhaseChange: (phase) => retryPhases.push(phase),
+      onCompanionInfoChange: (info) => companionInfoChanges.push(info),
       onLog: (message, level) => logs.push({ message, level }),
     });
   });
@@ -31,6 +44,8 @@ describe('WebSocketClient', () => {
   afterEach(() => {
     client.disconnect();
     vi.clearAllTimers();
+    vi.useRealTimers();
+    MockWebSocket.reset();
   });
 
   describe('Connection lifecycle', () => {
@@ -75,6 +90,52 @@ describe('WebSocketClient', () => {
 
       expect(client.getStatus()).toBe('connected');
     });
+
+    it('should expose retry phase transitions', async () => {
+      client.connect();
+      await wait(10);
+
+      expect(client.getRetryPhase()).toBe('idle');
+    });
+  });
+
+  describe('Hello message', () => {
+    it('should send hello message on connect', async () => {
+      client.connect();
+      await wait(10);
+
+      const ws = (client as unknown as { ws: MockWebSocket }).ws;
+      const helloMessage = ws.sentMessages.find((msg) => {
+        const parsed = JSON.parse(msg);
+        return parsed.type === 'hello';
+      });
+      expect(helloMessage).toBeDefined();
+
+      const parsed = JSON.parse(helloMessage!);
+      expect(parsed).toEqual({ type: 'hello', version: '0.5.0' });
+    });
+
+    it('should send hello message on reconnect', async () => {
+      client.connect();
+      await wait(10);
+
+      const ws1 = (client as unknown as { ws: MockWebSocket }).ws;
+      const helloCount1 = ws1.sentMessages.filter((msg) => {
+        const parsed = JSON.parse(msg);
+        return parsed.type === 'hello';
+      }).length;
+      expect(helloCount1).toBe(1);
+
+      client.reconnect();
+      await wait(10);
+
+      const ws2 = (client as unknown as { ws: MockWebSocket }).ws;
+      const helloCount2 = ws2.sentMessages.filter((msg) => {
+        const parsed = JSON.parse(msg);
+        return parsed.type === 'hello';
+      }).length;
+      expect(helloCount2).toBe(1);
+    });
   });
 
   describe('Message handling', () => {
@@ -91,6 +152,23 @@ describe('WebSocketClient', () => {
         return parsed.type === 'pong';
       });
       expect(pongMessage).toBeDefined();
+    });
+
+    it('should store companion identity messages', async () => {
+      client.connect();
+      await wait(10);
+
+      const ws = (client as unknown as { ws: MockWebSocket }).ws;
+      ws.simulateMessage({ type: 'companion_info', kind: 'cli', version: '0.11.0' });
+      await wait(10);
+
+      expect(companionInfoChanges.at(-1)).toEqual({
+        kind: 'cli',
+        version: '0.11.0',
+      });
+      expect(logs.some((log) => log.message.includes('Companion identified: cli v0.11.0'))).toBe(
+        true
+      );
     });
 
     it('should handle request messages with success', async () => {
@@ -182,22 +260,34 @@ describe('WebSocketClient', () => {
       // Check that reconnection is scheduled
       const reconnectLog = logs.find((log) => log.message.includes('Reconnecting in'));
       expect(reconnectLog).toBeDefined();
+      expect(client.getReconnectMetadata().reconnectAttempts).toBe(1);
+      expect(client.getReconnectMetadata().nextRetryAt).toBeDefined();
+      expect(client.getReconnectMetadata().lastDisconnectReason).toBe('1006 Connection lost');
+      expect(companionInfoChanges.at(-1)).toBeUndefined();
     });
 
-    it('should log max attempts when exceeded', () => {
-      // This tests the logic conceptually
-      const maxAttempts = 3;
-      let attempts = 0;
+    it('should enter standby reconnect mode after burst attempts are exhausted', async () => {
+      vi.useFakeTimers();
 
-      while (attempts < maxAttempts) {
-        attempts++;
+      client.connect();
+      await vi.runOnlyPendingTimersAsync();
+
+      MockWebSocket.mode = 'close';
+
+      const ws = (client as unknown as { ws: MockWebSocket }).ws;
+      ws.close(1006, 'Connection lost');
+
+      for (let attempt = 0; attempt < 6; attempt++) {
+        await vi.runOnlyPendingTimersAsync();
       }
 
-      expect(attempts).toBe(maxAttempts);
-
-      // If we tried to reconnect again, we'd exceed max
-      const wouldExceed = attempts >= maxAttempts;
-      expect(wouldExceed).toBe(true);
+      expect(client.getRetryPhase()).toBe('standby');
+      expect(retryPhases).toContain('burst');
+      expect(retryPhases).toContain('standby');
+      expect(logs.some((log) => log.message.includes('Entering standby reconnect mode'))).toBe(
+        true
+      );
+      expect(client.getReconnectMetadata().nextRetryAt).toBeDefined();
     });
 
     it('should not reconnect if shutdown is in progress', async () => {
@@ -223,6 +313,52 @@ describe('WebSocketClient', () => {
       expect(baseDelay).toBe(400);
       expect(delay).toBeGreaterThanOrEqual(400);
       expect(delay).toBeLessThanOrEqual(520); // 400 + (0.3 * 400)
+    });
+
+    it('should nudge reconnect immediately without resetting retry phase', async () => {
+      vi.useFakeTimers();
+
+      client.connect();
+      await vi.runOnlyPendingTimersAsync();
+
+      const firstSocket = (client as unknown as { ws: MockWebSocket }).ws;
+      firstSocket.close(1006, 'Connection lost');
+
+      MockWebSocket.mode = 'open';
+      client.nudgeReconnect('window focus');
+      await vi.runOnlyPendingTimersAsync();
+
+      expect(logs.some((log) => log.message.includes('Reconnect nudged: window focus'))).toBe(true);
+      expect(client.getStatus()).toBe('connected');
+      expect(client.getReconnectMetadata().nextRetryAt).toBeUndefined();
+    });
+
+    it('should restart burst retries when woken from standby', async () => {
+      vi.useFakeTimers();
+
+      client.connect();
+      await vi.runOnlyPendingTimersAsync();
+
+      MockWebSocket.mode = 'close';
+
+      const firstSocket = (client as unknown as { ws: MockWebSocket }).ws;
+      firstSocket.close(1006, 'Connection lost');
+
+      for (let attempt = 0; attempt < 6; attempt++) {
+        await vi.runOnlyPendingTimersAsync();
+      }
+
+      expect(client.getRetryPhase()).toBe('standby');
+
+      client.wakeReconnect('bridge panel opened');
+      await vi.runOnlyPendingTimersAsync();
+
+      expect(
+        logs.some((log) => log.message.includes('Reconnect wake-up triggered: bridge panel opened'))
+      ).toBe(true);
+      expect(client.getRetryPhase()).toBe('burst');
+      expect(client.getReconnectMetadata().reconnectAttempts).toBe(1);
+      expect(client.getReconnectMetadata().nextRetryAt).toBeDefined();
     });
   });
 

@@ -1,15 +1,15 @@
 {
   "manifestVersion": 1,
-  "id": "remnote-mcp-bridge",
-  "name": "MCP Bridge",
-  "author": "Quentin Tousart",
-  "description": "Connect RemNote to AI assistants (Claude, GPT, etc.) via MCP. Create, search, read, and update notes directly from your AI.",
+  "id": "remnote-mcp-bridge-p",
+  "name": "MCP/OpenClaw Automation Bridge",
+  "author": "Robert Spiegel",
+  "description": "Expose the RemNote API to MCP Server and OpenClaw CLI tool. Create, search, read, and update notes via your local bridge setup. See README for details.",
   "version": {
-    "major": 1,
-    "minor": 1,
+    "major": 0,
+    "minor": 11,
     "patch": 0
   },
-  "repoUrl": "https://github.com/quentintou/remnote-mcp-bridge",
+  "repoUrl": "https://github.com/robert7/remnote-mcp-bridge",
   "enableOnMobile": false,
   "requestNative": false,
   "requiredScopes": [
